@@ -320,7 +320,36 @@
     const withBaseIds = (list, prefix) => list.map((item, index) => item && item.id ? item : Object.assign({
         id: `${prefix}-base-${index + 1}`
     }, item));
-    const effectiveKasMutations = () => mergeRecords(withBaseIds(D.kas.mutations, "kas"), adminDelta.kasMutations).map(m => Object.assign({}, m, {
+    let remoteKasMutations = null;
+    let remoteKasPayments = null;
+    async function loadRemoteKas() {
+        if (!supabaseClient) return;
+        try {
+            const [ mutationsRes, paymentsRes ] = await Promise.all([
+                supabaseClient.from("kas_mutations").select("*").order("date", { ascending: false }),
+                supabaseClient.from("kas_payments").select("*")
+            ]);
+            if (!mutationsRes.error) {
+                remoteKasMutations = (mutationsRes.data || []).map(row => ({
+                    id: row.id,
+                    date: row.date,
+                    desc: row.description,
+                    type: row.type,
+                    amount: row.amount,
+                    category: normaliseFinanceCategory(row.category)
+                }));
+            }
+            if (!paymentsRes.error) {
+                remoteKasPayments = (paymentsRes.data || []).map(row => ({
+                    month: row.month,
+                    studentId: row.student_id,
+                    paid: Boolean(row.paid)
+                }));
+            }
+        } catch (error) {}
+        render();
+    }
+    const effectiveKasMutations = () => remoteKasMutations !== null ? remoteKasMutations : mergeRecords(withBaseIds(D.kas.mutations, "kas"), adminDelta.kasMutations).map(m => Object.assign({}, m, {
         category: normaliseFinanceCategory(m.category)
     }));
     let remoteAttendance = null;
@@ -638,11 +667,18 @@
         return storage.setStrict(KEYS.accountProfile, JSON.stringify(next));
     }
     function effectiveKasPaid(month) {
+        if (remoteKasPayments !== null) {
+            return Array.from(new Set(remoteKasPayments.filter(row => row.month === month && row.paid).map(row => row.studentId)));
+        }
         if (adminDelta.kasPayments && Array.isArray(adminDelta.kasPayments[month])) return adminDelta.kasPayments[month].slice();
         const base = D.kas.payments[month];
         return base ? base.paid.slice() : [];
     }
     function effectiveKasMonths() {
+        if (remoteKasPayments !== null) {
+            const months = Array.from(new Set(remoteKasPayments.map(row => row.month).concat((remoteKasMutations || []).map(item => String(item.date).slice(0, 7))))).filter(month => /^\d{4}-\d{2}$/.test(month)).sort().reverse();
+            return months.length ? months : [ toISODate(startOfToday()).slice(0, 7) ];
+        }
         return Array.from(new Set(Object.keys(D.kas.payments).concat(Object.keys(adminDelta.kasPayments || {})))).sort().reverse();
     }
     function effectiveAttendanceMonths() {
@@ -1326,6 +1362,7 @@
         const totals = categoryTotals(category);
         const mutations = mutationsFor(category).slice().sort((a, b) => b.date.localeCompare(a.date));
         const months = effectiveKasMonths();
+        if (months.length && !months.includes(state.kasMonth)) state.kasMonth = months[0];
         const paidCount = effectiveKasPaid(state.kasMonth).length;
         const dues = effectiveDues();
         const poeDaily = effectivePoeIbuDaily();
@@ -2280,7 +2317,7 @@
         render();
         showToast(id ? "Tugas diperbarui." : "Tugas ditambahkan.");
     }
-    function handleKasAdminForm(form) {
+    async function handleKasAdminForm(form) {
         const id = form.dataset.id || "";
         const date = readField(form, "date");
         const desc = readField(form, "desc");
@@ -2313,6 +2350,27 @@
             amount: amount,
             category: category
         };
+        if (supabaseClient && state.supabaseUser) {
+            const payload = {
+                date: date,
+                description: desc,
+                type: type,
+                amount: amount,
+                category: category
+            };
+            const result = id
+                ? await supabaseClient.from("kas_mutations").update(payload).eq("id", id)
+                : await supabaseClient.from("kas_mutations").insert(payload);
+            if (result.error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteKas();
+            closeSheet();
+            render();
+            showToast(id ? "Mutasi diperbarui." : "Mutasi dicatat.");
+            return;
+        }
         const ok = id ? updateRecord("kasMutations", id, record) : addRecord("kasMutations", Object.assign({
             id: newId("k-local")
         }, record));
@@ -3124,6 +3182,18 @@
             showToast("Data dihapus.");
             return;
         }
+        if (collection === "kasMutations" && supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("kas_mutations").delete().eq("id", id);
+            if (error) {
+                showToast("Gagal menghapus di server.");
+                return;
+            }
+            await loadRemoteKas();
+            closeSheet();
+            render();
+            showToast("Data dihapus.");
+            return;
+        }
         if (!deleteRecord(collection, id)) {
             showToast("Gagal menyimpan. Penyimpanan browser penuh.");
             return;
@@ -3132,8 +3202,22 @@
         render();
         showToast("Data dihapus.");
     }
-    function togglePaid(month, studentId) {
+    async function togglePaid(month, studentId) {
         if (!month || !studentId) return;
+        if (supabaseClient && state.supabaseUser) {
+            const existing = (remoteKasPayments || []).find(row => row.month === month && row.studentId === studentId);
+            const nextPaid = !(existing && existing.paid);
+            const result = existing
+                ? await supabaseClient.from("kas_payments").update({ paid: nextPaid }).eq("month", month).eq("student_id", studentId)
+                : await supabaseClient.from("kas_payments").insert({ month: month, student_id: studentId, paid: nextPaid });
+            if (result.error) {
+                showToast("Gagal menyimpan di server.");
+                return;
+            }
+            await loadRemoteKas();
+            render();
+            return;
+        }
         const paid = new Set(effectiveKasPaid(month));
         if (paid.has(studentId)) paid.delete(studentId); else paid.add(studentId);
         const next = cloneDelta();
@@ -3630,6 +3714,7 @@
             loadRemoteMaterials();
             loadRemoteSchedule();
             loadRemoteClassData();
+            loadRemoteKas();
         }
         let lastMinute = "";
         window.setInterval(() => {
