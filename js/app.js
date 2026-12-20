@@ -534,10 +534,15 @@
         const structure = adminDelta.structure;
         return structure && structure.waliKelas && Array.isArray(structure.inti) && Array.isArray(structure.seksi) ? structure : D.structure;
     };
-    const classInstagram = () => adminDelta.settings && adminDelta.settings.instagram || D.meta.instagram || "";
+    const classInstagram = () => remoteSettings !== null ? remoteSettings.instagram || D.meta.instagram || "" : adminDelta.settings && adminDelta.settings.instagram || D.meta.instagram || "";
     function effectiveDues() {
+        if (remoteSettings !== null) return remoteSettings.dues > 0 ? remoteSettings.dues : Number(D.kas.duesPerMonth) || 0;
         const dues = adminDelta.settings ? Number(adminDelta.settings.dues) : 0;
         return Number.isFinite(dues) && dues > 0 ? Math.round(dues) : Number(D.kas.duesPerMonth) || 0;
+    }
+    function effectivePoeIbuDaily() {
+        if (remoteSettings !== null) return remoteSettings.poeIbuDaily;
+        return Number(D.kas.poeIbuDaily) || 0;
     }
     function baseSchedule() {
         const all = [];
@@ -1323,7 +1328,7 @@
         const months = effectiveKasMonths();
         const paidCount = effectiveKasPaid(state.kasMonth).length;
         const dues = effectiveDues();
-        const poeDaily = Number(D.kas.poeIbuDaily) || 0;
+        const poeDaily = effectivePoeIbuDaily();
         const categoryNote = category === "kas" ? `${dues > 0 ? `Iuran ${formatRupiah(dues)} per siswa per bulan.` : "Iuran siswa belum diatur admin."} Saldo dihitung dari mutasi yang tercatat.` : category === "poe-ibu" ? `Iuran harian ${formatRupiah(poeDaily)} per siswa. Dicatat oleh bendahara.` : "Dana acara dengan nominal bebas. Dicatat oleh bendahara.";
         return `<div class="page">\n      ${pageHead("Keuangan Kelas", "Kas, Poe Ibu, Udunan, dan status iuran dalam satu tempat.")}\n\n      <section class="card balance-card">\n        <span class="balance-label">Total keuangan</span>\n        <strong class="balance-value mono">${formatRupiah(financeBalance())}</strong>\n        <div class="balance-chips">\n          ${FINANCE_CATEGORIES.map(c => `<span class="badge badge-soft">${esc(c.label)} ${formatRupiah(categoryTotals(c.id).balance)}</span>`).join("")}\n        </div>\n      </section>\n\n      <div class="chip-row" role="group" aria-label="Pilih kategori keuangan">\n        ${FINANCE_CATEGORIES.map(c => `<button type="button" class="chip${c.id === category ? " is-active" : ""}" data-action="finance-filter" data-value="${c.id}" aria-pressed="${c.id === category}">${esc(c.label)}</button>`).join("")}\n      </div>\n\n      <div class="kas-grid">\n        <div class="kas-main">\n          <section class="card balance-card">\n            <span class="balance-label">Saldo ${esc(financeLabel(category))}</span>\n            <strong class="balance-value mono">${formatRupiah(totals.balance)}</strong>\n            <div class="balance-chips">\n              <span class="badge badge-green">Masuk ${formatRupiah(totals.income)}</span>\n              <span class="badge badge-red">Keluar ${formatRupiah(totals.expense)}</span>\n            </div>\n            <p class="hint">${categoryNote}</p>\n          </section>\n\n          <section class="section">\n            <div class="section-head"><h2>Mutasi ${esc(financeLabel(category))}</h2><span class="muted mono">${mutations.length} transaksi</span></div>\n            ${mutations.length ? `<ul class="card mutation-list">\n                    ${mutations.map(m => `<li class="mutation-item">\n                          <span class="mutation-icon ${m.type === "masuk" ? "is-in" : "is-out"}">${icon(m.type === "masuk" ? "plus" : "minus")}</span>\n                          <span class="mutation-body">\n                            <strong>${esc(m.desc)}</strong>\n                            <span class="mono muted">${esc(formatShort(parseISODate(m.date)))}</span>\n                          </span>\n                          <span class="mutation-amount mono ${m.type === "masuk" ? "is-in" : "is-out"}">${m.type === "masuk" ? "+" : "-"}${formatRupiah(m.amount)}</span>\n                        </li>`).join("")}\n                  </ul>` : emptyState("wallet", "Belum ada mutasi", `Belum ada catatan untuk ${financeLabel(category)}.`)}\n          </section>\n        </div>\n\n        ${category === "kas" ? `<section class="card status-card kas-side">\n                <div class="section-head"><h2>Status iuran</h2></div>\n                <label class="select-field" for="kas-month-select">\n                  <span>Bulan</span>\n                  <select id="kas-month-select" data-select="kas-month">\n                    ${months.map(m => `<option value="${esc(m)}"${m === state.kasMonth ? " selected" : ""}>${esc(formatMonth(m))}</option>`).join("")}\n                  </select>\n                </label>\n                <p class="status-summary"><strong class="mono">${paidCount}/${D.students.length}</strong> lunas · <span class="mono">${formatRupiah(paidCount * dues)}</span> terkumpul</p>\n                <label class="search-field" for="kas-search">\n                  ${icon("search")}\n                  <span class="sr-only">Cari siswa</span>\n                  <input id="kas-search" type="search" placeholder="Cari nama / absen" autocomplete="off" data-search="kas" value="${esc(state.kasQuery)}">\n                </label>\n                <div id="kas-status-list">${kasStatusHtml()}</div>\n              </section>` : `<section class="card status-card kas-side">\n                <div class="section-head"><h2>${esc(financeLabel(category))}</h2></div>\n                <p class="muted">${category === "poe-ibu" ? `Iuran harian sebesar ${formatRupiah(poeDaily)}.` : "Dana acara dengan nominal bebas."}</p>\n                <p class="hint">${icon("info")} Saldo kategori ini terpisah dari Kas utama, tetapi ikut dihitung di total keuangan kelas.</p>\n              </section>`}\n      </div>\n    </div>`;
     }
@@ -1440,7 +1445,7 @@
         return `<div class="admin-panel">\n      <div class="section-head admin-panel-head">\n        <h2>Keuangan <span class="admin-count mono">${formatRupiah(financeBalance())}</span></h2>\n        <div class="admin-head-actions">\n          <button type="button" class="btn btn-primary btn-sm" data-action="admin-add" data-collection="kasMutations" data-kind="masuk" data-category="${category}">${icon("plus")} Tambah</button>\n          <button type="button" class="btn btn-secondary btn-sm" data-action="admin-add" data-collection="kasMutations" data-kind="keluar" data-category="${category}">${icon("minus")} Kurangi</button>\n        </div>\n      </div>\n\n      <div class="chip-row" role="group" aria-label="Kategori keuangan admin">\n        ${FINANCE_CATEGORIES.map(c => `<button type="button" class="chip${c.id === category ? " is-active" : ""}" data-action="admin-finance-filter" data-value="${c.id}" aria-pressed="${c.id === category}">${esc(c.label)}</button>`).join("")}\n      </div>\n\n      <div class="admin-balance">\n        <span class="admin-balance-label">Saldo ${esc(financeLabel(category))}</span>\n        <strong class="admin-balance-value mono">${formatRupiah(totals.balance)}</strong>\n        <div class="balance-chips">\n          <span class="badge badge-green">Masuk ${formatRupiah(totals.income)}</span>\n          <span class="badge badge-red">Keluar ${formatRupiah(totals.expense)}</span>\n        </div>\n      </div>\n      ${mutations.length ? `<ul class="admin-record-list">${mutations.map(m => `<li class="admin-record">\n                  <span class="mutation-icon ${m.type === "masuk" ? "is-in" : "is-out"}">${icon(m.type === "masuk" ? "plus" : "minus")}</span>\n                  <span class="admin-record-main">\n                    <span class="admin-record-title">${esc(m.desc)}</span>\n                    <span class="admin-record-meta"><span class="mono muted">${esc(formatShort(parseISODate(m.date)))}</span><span class="mono ${m.type === "masuk" ? "amount-in" : "amount-out"}">${m.type === "masuk" ? "+" : "-"}${formatRupiah(m.amount)}</span></span>\n                  </span>\n                  ${recordActions("kasMutations", m.id, m.desc)}\n                </li>`).join("")}</ul>` : emptyState("wallet", "Belum ada mutasi", "Catat pemasukan atau pengeluaran pertama.")}\n\n      ${category === "kas" ? adminDuesPanels(month, paid, dues, months) : ""}\n    </div>`;
     }
     function adminDuesPanels(month, paid, dues, months) {
-        return `<div class="admin-subcard">\n      <div class="section-head">\n        <h3>Iuran per siswa</h3>\n        <span class="muted mono">${dues > 0 ? formatRupiah(dues) : "belum diatur"}</span>\n      </div>\n      <form id="dues-form" class="admin-form" novalidate>\n        <label class="field" for="af-dues"><span>Nominal iuran bulanan (Rp)</span><input id="af-dues" name="dues" type="number" min="0" step="500" inputmode="numeric" value="${dues}"></label>\n        <p class="hint">Dipakai untuk menghitung total iuran terkumpul. Isi 0 kalau belum ditentukan.</p>\n        <p class="form-error" id="dues-error" role="alert"></p>\n        <button type="submit" class="btn btn-secondary btn-sm">Simpan iuran</button>\n      </form>\n    </div>\n\n    <div class="admin-subcard">\n      <div class="section-head">\n        <h3>Iuran bulanan</h3>\n        ${badge(`${paid.size}/${D.students.length} lunas`, "green")}\n      </div>\n      <label class="select-field" for="admin-kas-month">\n        <span>Bulan</span>\n        <select id="admin-kas-month" data-select="admin-kas-month">\n          ${months.map(m => `<option value="${esc(m)}"${m === month ? " selected" : ""}>${esc(formatMonth(m))}</option>`).join("")}\n        </select>\n      </label>\n      <ul class="paid-list">\n        ${D.students.map(s => {
+        return `<div class="admin-subcard">\n      <div class="section-head">\n        <h3>Iuran per siswa</h3>\n        <span class="muted mono">${dues > 0 ? formatRupiah(dues) : "belum diatur"}</span>\n      </div>\n      <form id="dues-form" class="admin-form" novalidate>\n        <div class="admin-form-grid">\n          <label class="field" for="af-dues"><span>Nominal iuran bulanan (Rp)</span><input id="af-dues" name="dues" type="number" min="0" step="500" inputmode="numeric" value="${dues}"></label>\n          <label class="field" for="af-poe-daily"><span>Iuran harian Poe Ibu (Rp)</span><input id="af-poe-daily" name="poeDaily" type="number" min="0" step="500" inputmode="numeric" value="${effectivePoeIbuDaily()}"></label>\n        </div>\n        <p class="hint">Dipakai untuk menghitung total iuran terkumpul dan nominal default Poe Ibu. Isi 0 kalau belum ditentukan.</p>\n        <p class="form-error" id="dues-error" role="alert"></p>\n        <button type="submit" class="btn btn-secondary btn-sm">Simpan iuran</button>\n      </form>\n    </div>\n\n    <div class="admin-subcard">\n      <div class="section-head">\n        <h3>Iuran bulanan</h3>\n        ${badge(`${paid.size}/${D.students.length} lunas`, "green")}\n      </div>\n      <label class="select-field" for="admin-kas-month">\n        <span>Bulan</span>\n        <select id="admin-kas-month" data-select="admin-kas-month">\n          ${months.map(m => `<option value="${esc(m)}"${m === month ? " selected" : ""}>${esc(formatMonth(m))}</option>`).join("")}\n        </select>\n      </label>\n      <ul class="paid-list">\n        ${D.students.map(s => {
             const isPaid = paid.has(s.id);
             return `<li class="paid-row">\n              ${avatar(s, "avatar-xs")}\n              <span class="paid-person"><strong>${esc(s.nick)}</strong><span class="muted mono">#${pad2(s.absen)}</span></span>\n              <button type="button" class="paid-check" role="checkbox" aria-checked="${isPaid}" aria-label="${isPaid ? "Tandai belum lunas" : "Tandai lunas"} ${esc(s.nick)} ${esc(formatMonth(month))}" data-action="toggle-paid" data-student="${esc(s.id)}" data-month="${esc(month)}">${icon("check")}</button>\n            </li>`;
         }).join("")}\n      </ul>\n    </div>`;
@@ -1550,7 +1555,7 @@
         const category = normaliseFinanceCategory(item ? item.category : presetCategory);
         const title = item ? "Edit mutasi" : `${type === "keluar" ? "Kurangi" : "Tambah"} ${financeLabel(category)}`;
         const balance = categoryTotals(category).balance;
-        const poeDaily = Number(D.kas.poeIbuDaily) || 0;
+        const poeDaily = effectivePoeIbuDaily();
         const defaultAmount = !item && category === "poe-ibu" ? poeDaily : "";
         openSheet(title, `<form id="admin-kas-form" class="admin-form" data-id="${esc(id || "")}" novalidate>\n      <div class="admin-form-grid">\n        <label class="field" for="af-kas-date"><span>Tanggal</span><input id="af-kas-date" name="date" type="date" value="${esc(item ? item.date : toISODate(startOfToday()))}" required></label>\n        <label class="field" for="af-kas-category"><span>Kategori</span><select id="af-kas-category" name="category">${FINANCE_CATEGORIES.map(c => `<option value="${c.id}"${category === c.id ? " selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>\n      </div>\n      <div class="admin-form-grid">\n        <label class="field" for="af-kas-type"><span>Jenis</span><select id="af-kas-type" name="type"><option value="masuk"${type === "masuk" ? " selected" : ""}>Pemasukan</option><option value="keluar"${type === "keluar" ? " selected" : ""}>Pengeluaran</option></select></label>\n        <label class="field" for="af-kas-amount"><span>Nominal (Rp)</span><input id="af-kas-amount" name="amount" type="number" min="1" step="1" inputmode="numeric" value="${esc(defaultAmount)}" required></label>\n      </div>\n      <label class="field" for="af-kas-desc"><span>Keterangan</span><input id="af-kas-desc" name="desc" value="${esc(item ? item.desc : "")}" required></label>\n      <p class="hint">${icon("info")} Saldo ${esc(financeLabel(category))} saat ini <strong class="mono">${formatRupiah(balance)}</strong>. Pengurangan dibatasi sampai Rp 0.</p>\n      <p class="form-error" id="admin-form-error" role="alert"></p>\n      <button type="submit" class="btn btn-primary btn-block">${icon("check")} Simpan</button>\n    </form>`);
     }
@@ -2544,10 +2549,23 @@
         render();
         showToast(id ? "Materi diperbarui." : "Materi ditambahkan.");
     }
-    function handleInstagramForm(form) {
+    async function handleInstagramForm(form) {
         const handle = readField(form, "handle").replace(/^@+/, "");
         if (handle && !/^[A-Za-z0-9._]{1,30}$/.test(handle)) {
             formError("Username Instagram hanya huruf, angka, titik, dan garis bawah.");
+            return;
+        }
+        if (supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("class_settings").update({
+                instagram: handle
+            }).eq("id", 1);
+            if (error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteClassData();
+            render();
+            showToast(handle ? "Instagram kelas disimpan." : "Instagram kelas dikosongkan.");
             return;
         }
         const next = cloneDelta();
@@ -2611,15 +2629,35 @@
         render();
         showToast(id ? "Pengumuman diperbarui." : "Pengumuman ditambahkan.");
     }
-    function handleDuesForm(form) {
+    async function handleDuesForm(form) {
         const raw = readField(form, "dues");
         const dues = Number(raw);
+        const rawPoe = readField(form, "poeDaily");
+        const poeDaily = Number(rawPoe);
         const errorEl = $("#dues-error");
         const setError = message => {
             if (errorEl) errorEl.textContent = message;
         };
         if (raw === "" || !Number.isFinite(dues) || dues < 0 || Math.round(dues) !== dues) {
             setError("Nominal iuran harus angka bulat 0 atau lebih.");
+            return;
+        }
+        if (rawPoe === "" || !Number.isFinite(poeDaily) || poeDaily < 0 || Math.round(poeDaily) !== poeDaily) {
+            setError("Nominal Poe Ibu harus angka bulat 0 atau lebih.");
+            return;
+        }
+        if (supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("class_settings").update({
+                dues_per_month: dues,
+                poe_ibu_daily: poeDaily
+            }).eq("id", 1);
+            if (error) {
+                setError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteClassData();
+            render();
+            showToast(dues > 0 ? `Iuran disimpan: ${formatRupiah(dues)}.` : "Iuran dikosongkan.");
             return;
         }
         const next = cloneDelta();
