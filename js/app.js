@@ -298,7 +298,25 @@
         applyDeleteToDelta(next, collection, id);
         return saveAdminDelta(next);
     }
-    const effectiveTasks = () => mergeRecords(D.tasks, adminDelta.tasks);
+    let remoteTasks = null;
+    async function loadRemoteTasks() {
+        if (!supabaseClient) return;
+        try {
+            const { data, error } = await supabaseClient.from("tasks").select("*").order("due_date", { ascending: true });
+            if (!error) {
+                remoteTasks = (data || []).map((row) => ({
+                    id: row.id,
+                    mapel: row.mapel,
+                    title: row.title,
+                    desc: row.description || "",
+                    dueDate: row.due_date,
+                    attachment: row.attachment_url ? { label: row.attachment_label || "Lampiran", url: row.attachment_url } : null
+                }));
+            }
+        } catch (error) {}
+        render();
+    }
+    const effectiveTasks = () => remoteTasks !== null ? remoteTasks : mergeRecords(D.tasks, adminDelta.tasks);
     const withBaseIds = (list, prefix) => list.map((item, index) => item && item.id ? item : Object.assign({
         id: `${prefix}-base-${index + 1}`
     }, item));
@@ -2049,7 +2067,7 @@
             showToast("Permintaan ditandai selesai.");
         }
     }
-    function handleTaskAdminForm(form) {
+    async function handleTaskAdminForm(form) {
         const id = form.dataset.id || "";
         const title = readField(form, "title");
         const mapel = readField(form, "mapel");
@@ -2075,6 +2093,28 @@
                 url: attachmentUrl
             } : null
         };
+        if (supabaseClient && state.supabaseUser) {
+            const payload = {
+                mapel: mapel,
+                title: title,
+                description: desc,
+                due_date: dueDate,
+                attachment_label: attachmentUrl ? attachmentLabel || "Lampiran" : null,
+                attachment_url: attachmentUrl || null
+            };
+            const result = id
+                ? await supabaseClient.from("tasks").update(payload).eq("id", id)
+                : await supabaseClient.from("tasks").insert(payload);
+            if (result.error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteTasks();
+            closeSheet();
+            render();
+            showToast(id ? "Tugas diperbarui." : "Tugas ditambahkan.");
+            return;
+        }
         const ok = id ? updateRecord("tasks", id, record) : addRecord("tasks", Object.assign({
             id: newId("t-local")
         }, record));
@@ -2611,6 +2651,18 @@
             showToast("Data dihapus.");
             return;
         }
+        if (collection === "tasks" && supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("tasks").delete().eq("id", id);
+            if (error) {
+                showToast("Gagal menghapus di server.");
+                return;
+            }
+            await loadRemoteTasks();
+            closeSheet();
+            render();
+            showToast("Data dihapus.");
+            return;
+        }
         if (!deleteRecord(collection, id)) {
             showToast("Gagal menyimpan. Penyimpanan browser penuh.");
             return;
@@ -3111,6 +3163,7 @@
                 if (!document.hidden) syncServerClock();
             });
             loadRemoteAnnouncements();
+            loadRemoteTasks();
         }
         let lastMinute = "";
         window.setInterval(() => {
