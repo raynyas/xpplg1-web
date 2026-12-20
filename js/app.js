@@ -508,7 +508,27 @@
         });
         return all;
     }
-    const effectiveSchedule = () => mergeRecords(baseSchedule(), adminDelta.schedule);
+    let remoteSchedule = null;
+    async function loadRemoteSchedule() {
+        if (!supabaseClient) return;
+        try {
+            const { data, error } = await supabaseClient.from("schedule_entries").select("*").order("day", { ascending: true }).order("start_time", { ascending: true });
+            if (!error) {
+                remoteSchedule = (data || []).map(row => ({
+                    id: row.id,
+                    day: row.day,
+                    start: String(row.start_time).slice(0, 5),
+                    end: String(row.end_time).slice(0, 5),
+                    subject: row.subject,
+                    teacher: row.teacher || "",
+                    room: row.room || "",
+                    kind: row.kind || ""
+                }));
+            }
+        } catch (error) {}
+        render();
+    }
+    const effectiveSchedule = () => remoteSchedule !== null ? remoteSchedule : mergeRecords(baseSchedule(), adminDelta.schedule);
     const scheduleForDay = day => effectiveSchedule().filter(item => Number(item.day) === day).sort((a, b) => String(a.start).localeCompare(String(b.start)));
     function effectiveGalleryAlbums() {
         if (remoteGalleryAlbums !== null) {
@@ -2569,7 +2589,7 @@
         render();
         showToast(dues > 0 ? `Iuran disimpan: ${formatRupiah(dues)}.` : "Iuran dikosongkan.");
     }
-    function handleScheduleAdminForm(form) {
+    async function handleScheduleAdminForm(form) {
         const id = form.getAttribute("data-id") || "";
         const day = Number(readField(form, "day"));
         const kindValue = readField(form, "kind");
@@ -2596,6 +2616,30 @@
             room: room,
             kind: kindValue === "break" ? "break" : kindValue === "ceremony" ? "ceremony" : ""
         };
+        if (supabaseClient && state.supabaseUser) {
+            const payload = {
+                day: day,
+                start_time: start,
+                end_time: end,
+                subject: subject,
+                teacher: teacher,
+                room: room,
+                kind: record.kind
+            };
+            const result = id
+                ? await supabaseClient.from("schedule_entries").update(payload).eq("id", id)
+                : await supabaseClient.from("schedule_entries").insert(payload);
+            if (result.error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            state.adminScheduleDay = day;
+            await loadRemoteSchedule();
+            closeSheet();
+            render();
+            showToast(id ? "Jadwal diperbarui." : "Jadwal ditambahkan.");
+            return;
+        }
         const ok = id ? updateRecord("schedule", id, record) : addRecord("schedule", Object.assign({
             id: newId("sch-local")
         }, record));
@@ -2918,6 +2962,18 @@
                 return;
             }
             await loadRemoteMaterials();
+            closeSheet();
+            render();
+            showToast("Data dihapus.");
+            return;
+        }
+        if (collection === "schedule" && supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("schedule_entries").delete().eq("id", id);
+            if (error) {
+                showToast("Gagal menghapus di server.");
+                return;
+            }
+            await loadRemoteSchedule();
             closeSheet();
             render();
             showToast("Data dihapus.");
@@ -3427,6 +3483,7 @@
             loadRemoteAttendance();
             loadRemoteGallery();
             loadRemoteMaterials();
+            loadRemoteSchedule();
         }
         let lastMinute = "";
         window.setInterval(() => {
