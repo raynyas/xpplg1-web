@@ -845,8 +845,18 @@
     function saveDoneTasks(set) {
         storage.setJson(KEYS.tasksDone, Array.from(set));
     }
+    let remoteTaskDone = null;
+    async function loadRemoteTaskCompletions() {
+        if (!supabaseClient || !state.supabaseUser) return;
+        try {
+            const { data, error } = await supabaseClient.from("task_completions").select("task_id").eq("user_id", state.supabaseUser.id);
+            if (!error) remoteTaskDone = new Set((data || []).map(row => row.task_id));
+        } catch (error) {}
+        render();
+    }
+    const effectiveDoneTasks = () => remoteTaskDone !== null ? remoteTaskDone : getDoneTasks();
     function isTaskDone(id) {
-        return getDoneTasks().has(id);
+        return effectiveDoneTasks().has(id);
     }
     function taskDueDate(task) {
         if (task.dueDate) return parseISODate(task.dueDate);
@@ -1158,7 +1168,24 @@
         }
         return `<ul class="status-list">\n      ${list.map(s => `<li class="status-item">\n            ${avatar(s, "avatar-xs")}\n            <span class="status-info"><strong>${esc(s.nick)}</strong><span class="muted mono">#${pad2(s.absen)}</span></span>\n            ${paid.has(s.id) ? badge("Lunas", "green") : badge("Belum", "muted")}\n          </li>`).join("")}\n    </ul>`;
     }
+    let remoteMenfess = null;
+    async function loadRemoteMenfess() {
+        if (!supabaseClient) return;
+        try {
+            const { data, error } = await supabaseClient.from("menfess_messages").select("*").order("created_at", { ascending: false });
+            if (!error) {
+                remoteMenfess = (data || []).map(row => ({
+                    id: row.id,
+                    text: row.text,
+                    ts: new Date(row.created_at).getTime(),
+                    seed: false
+                }));
+            }
+        } catch (error) {}
+        render();
+    }
     function menfessAll() {
+        if (remoteMenfess !== null) return remoteMenfess;
         const seeds = D.menfess.map(m => ({
             id: m.id,
             text: m.text,
@@ -1219,7 +1246,7 @@
         return `<section class="panel" aria-label="Jadwal piket">\n      ${dayStrip(day)}\n      <div class="card piket-card">\n        <div class="section-head">\n          <h2>Piket ${DAY_LONG[day]}</h2>\n          <span class="badge badge-muted mono">${members.length} orang</span>\n        </div>\n        ${members.length ? `<ul class="piket-list">\n                ${members.map(s => `<li>${avatar(s, "avatar-sm")}<span class="piket-person"><strong>${esc(s.nick)}</strong><span class="muted">#${pad2(s.absen)} · ${esc(s.name)}</span></span></li>`).join("")}\n              </ul>\n              <p class="piket-area">${icon("map-pin")} Area: <strong>${esc(piket.area)}</strong></p>` : emptyState("users", "Belum ada jadwal piket", "Isi jadwal piket di js/data.js.")}\n      </div>\n      <div class="card note-card">\n        <h3>Aturan piket</h3>\n        <ul class="check-list">\n          ${D.piketNotes.map(note => `<li>${icon("check")}<span>${esc(note)}</span></li>`).join("")}\n        </ul>\n      </div>\n    </section>`;
     }
     function renderTugas() {
-        const done = getDoneTasks();
+        const done = effectiveDoneTasks();
         const tasks = effectiveTasks();
         const doneCount = tasks.filter(t => done.has(t.id)).length;
         const urgentCount = tasks.filter(t => !done.has(t.id) && dueMeta(taskDueDate(t)).diff <= 1).length;
@@ -1412,7 +1439,7 @@
     }
     function renderMenfess() {
         const count = menfessAll().length;
-        return `<div class="page">\n      ${pageHead("Menfess Anonim", "Sampaikan pesan tanpa nama. Tetap sopan dan bermanfaat.")}\n      <div class="menfess-layout">\n        <form class="card menfess-form" id="menfess-form" novalidate>\n          <h2>Kirim pesan</h2>\n          <label class="field" for="menfess-text">\n            <span>Pesanmu</span>\n            <textarea id="menfess-text" name="text" rows="5" maxlength="280" minlength="10" placeholder="Tulis pesan, saran, atau apresiasi untuk kelas..." required></textarea>\n          </label>\n          <div class="form-foot">\n            <span class="hint"><span class="mono" id="menfess-count">0</span>/280 · tanpa nama</span>\n            <button class="btn btn-primary" type="submit">Kirim</button>\n          </div>\n          <p class="form-error" id="menfess-error" role="alert">${esc(state.menfessError)}</p>\n          <p class="hint">Pesan disimpan di browser ini saja. Kata kasar disamarkan otomatis.</p>\n        </form>\n\n        <section class="menfess-feed" aria-label="Feed menfess">\n          <div class="section-head">\n            <h2>Feed menfess</h2>\n            <span class="muted mono" id="menfess-count-label">${count} pesan</span>\n          </div>\n          <div id="menfess-feed-list">${menfessListHtml()}</div>\n        </section>\n      </div>\n    </div>`;
+        return `<div class="page">\n      ${pageHead("Menfess Anonim", "Sampaikan pesan tanpa nama. Tetap sopan dan bermanfaat.")}\n      <div class="menfess-layout">\n        <form class="card menfess-form" id="menfess-form" novalidate>\n          <h2>Kirim pesan</h2>\n          <label class="field" for="menfess-text">\n            <span>Pesanmu</span>\n            <textarea id="menfess-text" name="text" rows="5" maxlength="280" minlength="10" placeholder="Tulis pesan, saran, atau apresiasi untuk kelas..." required></textarea>\n          </label>\n          <div class="form-foot">\n            <span class="hint"><span class="mono" id="menfess-count">0</span>/280 · tanpa nama</span>\n            <button class="btn btn-primary" type="submit">Kirim</button>\n          </div>\n          <p class="form-error" id="menfess-error" role="alert">${esc(state.menfessError)}</p>\n          <p class="hint">${supabaseClient ? "Pesan tersimpan di server kelas." : "Pesan disimpan di browser ini saja."} Kata kasar disamarkan otomatis.</p>\n        </form>\n\n        <section class="menfess-feed" aria-label="Feed menfess">\n          <div class="section-head">\n            <h2>Feed menfess</h2>\n            <span class="muted mono" id="menfess-count-label">${count} pesan</span>\n          </div>\n          <div id="menfess-feed-list">${menfessListHtml()}</div>\n        </section>\n      </div>\n    </div>`;
     }
     function renderGate() {
         return state.forcePassword ? renderSetupPassword() : renderLoginGate();
@@ -1456,7 +1483,7 @@
         if (!allowed || allowed.includes("tugas")) stats.push(`<div class="stat-card stat-accent"><span class="stat-label">Tugas</span><strong class="stat-value mono">${effectiveTasks().length}</strong></div>`);
         if (!allowed || allowed.includes("kas")) stats.push(`<div class="stat-card stat-green"><span class="stat-label">Saldo keuangan</span><strong class="stat-value mono stat-money">${formatRupiah(finance)}</strong></div>`);
         if (!allowed || allowed.includes("absensi")) stats.push(`<div class="stat-card stat-yellow"><span class="stat-label">Catatan absensi</span><strong class="stat-value mono">${effectiveAttendance().length}</strong></div>`);
-        return `<div class="page">\n      <div class="page-head admin-head">\n        <div>\n          <h1>Dashboard ${esc(roleLabel(role))}</h1>\n          <p>${role === "bendahara" ? "Kelola Kas, Poe Ibu, dan Udunan." : role === "sekretaris" ? "Kelola konten dan struktur kelas." : "Kelola data kelas langsung dari browser."}</p>\n        </div>\n        <button type="button" class="btn btn-secondary" data-action="admin-logout">${icon("logout")} Keluar</button>\n      </div>\n\n      <div class="callout callout-warn">\n        ${icon("info")}\n        <p><strong>Mode demo lokal.</strong> Semua perubahan tersimpan di browser ini (localStorage), bukan di server. Data yang sama di semua perangkat butuh koneksi Supabase.</p>\n      </div>\n\n      <div class="admin-stats admin-stats-${stats.length}">\n        ${stats.join("")}\n      </div>\n\n      <div class="tab-scroller">\n        <button type="button" class="tab-arrow" data-action="scroll-tabs" data-dir="-1" aria-label="Geser tab ke kiri">${icon("chevron-left")}</button>\n        ${segmented("admin", tabs, state.adminTab, "scroll")}\n        <button type="button" class="tab-arrow" data-action="scroll-tabs" data-dir="1" aria-label="Geser tab ke kanan">${icon("chevron-right")}</button>\n      </div>\n\n      <div class="card admin-table-card">\n        ${activeView()}\n      </div>\n    </div>`;
+        return `<div class="page">\n      <div class="page-head admin-head">\n        <div>\n          <h1>Dashboard ${esc(roleLabel(role))}</h1>\n          <p>${role === "bendahara" ? "Kelola Kas, Poe Ibu, dan Udunan." : role === "sekretaris" ? "Kelola konten dan struktur kelas." : "Kelola data kelas langsung dari browser."}</p>\n        </div>\n        <button type="button" class="btn btn-secondary" data-action="admin-logout">${icon("logout")} Keluar</button>\n      </div>\n\n      ${supabaseClient ? "" : `<div class="callout callout-warn">\n        ${icon("info")}\n        <p><strong>Mode demo lokal.</strong> Semua perubahan tersimpan di browser ini (localStorage), bukan di server. Data yang sama di semua perangkat butuh koneksi Supabase.</p>\n      </div>`}\n\n      <div class="admin-stats admin-stats-${stats.length}">\n        ${stats.join("")}\n      </div>\n\n      <div class="tab-scroller">\n        <button type="button" class="tab-arrow" data-action="scroll-tabs" data-dir="-1" aria-label="Geser tab ke kiri">${icon("chevron-left")}</button>\n        ${segmented("admin", tabs, state.adminTab, "scroll")}\n        <button type="button" class="tab-arrow" data-action="scroll-tabs" data-dir="1" aria-label="Geser tab ke kanan">${icon("chevron-right")}</button>\n      </div>\n\n      <div class="card admin-table-card">\n        ${activeView()}\n      </div>\n    </div>`;
     }
     function adminPanelHead(title, count, collection, addLabel) {
         return `<div class="section-head admin-panel-head">\n      <h2>${esc(title)} <span class="admin-count mono">${count}</span></h2>\n      <button type="button" class="btn btn-primary btn-sm" data-action="admin-add" data-collection="${esc(collection)}">${icon("plus")} ${esc(addLabel)}</button>\n    </div>`;
@@ -2024,7 +2051,27 @@
         if (toastTimer) clearTimeout(toastTimer);
         toastTimer = window.setTimeout(() => toast.classList.remove("is-visible"), 2600);
     }
-    function toggleTask(id) {
+    async function toggleTask(id) {
+        if (supabaseClient && state.supabaseUser) {
+            const done = new Set(remoteTaskDone || []);
+            const willDone = !done.has(id);
+            const result = willDone
+                ? await supabaseClient.from("task_completions").insert({ task_id: id, user_id: state.supabaseUser.id })
+                : await supabaseClient.from("task_completions").delete().eq("task_id", id).eq("user_id", state.supabaseUser.id);
+            if (result.error) {
+                showToast("Gagal menyimpan di server.");
+                return;
+            }
+            if (willDone) done.add(id); else done.delete(id);
+            remoteTaskDone = done;
+            render();
+            if (sheetRoot && !sheetRoot.hidden && sheetRoot.dataset.taskId === id) {
+                const task = effectiveTasks().find(t => t.id === id);
+                if (task && sheetBody) sheetBody.innerHTML = taskSheetBody(task);
+            }
+            showToast(willDone ? "Tugas ditandai selesai." : "Tugas dibuka kembali.");
+            return;
+        }
         const done = getDoneTasks();
         if (done.has(id)) done.delete(id); else done.add(id);
         saveDoneTasks(done);
@@ -2088,6 +2135,7 @@
                     } catch (error) {}
                     state.adminTab = "tugas";
                     await loadSupabaseProfile(data.session.user);
+                    await loadRemoteTaskCompletions();
                     render();
                     showToast("Login berhasil. Selamat datang!");
                     return;
@@ -3240,7 +3288,7 @@
         render();
         showToast("Data admin dikembalikan ke data awal.");
     }
-    function handleMenfess(form) {
+    async function handleMenfess(form) {
         const field = form.elements.text;
         if (!field) return;
         const raw = String(field.value || "").trim();
@@ -3259,6 +3307,23 @@
             return;
         }
         const cleaned = maskKasar(raw);
+        if (supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("menfess_messages").insert({ text: cleaned });
+            if (error) {
+                setError("Gagal mengirim ke server.");
+                return;
+            }
+            field.value = "";
+            state.menfessError = "";
+            if (errorEl) errorEl.textContent = "";
+            const counter = $("#menfess-count");
+            if (counter) counter.textContent = "0";
+            await loadRemoteMenfess();
+            const countLabel = $("#menfess-count-label");
+            if (countLabel) countLabel.textContent = `${menfessAll().length} pesan`;
+            showToast(cleaned !== raw ? "Terkirim. Kata kasar disamarkan otomatis." : "Menfess terkirim.");
+            return;
+        }
         const savedRaw = storage.json(KEYS.menfess, []);
         const saved = Array.isArray(savedRaw) ? savedRaw : [];
         saved.unshift({
@@ -3526,6 +3591,7 @@
             state.supabaseUser = null;
             state.accountRole = "admin";
             state.accountNisn = "";
+            remoteTaskDone = null;
             replaceHash("#/");
             render();
             showToast("Kamu sudah keluar.");
@@ -3696,7 +3762,7 @@
                 state.supabaseUser = data.session.user;
                 state.forcePassword = force;
                 state.session = !force;
-                return loadSupabaseProfile(data.session.user).then(() => render());
+                return loadSupabaseProfile(data.session.user).then(() => loadRemoteTaskCompletions());
             }).catch(() => {});
             syncServerClock().then(ok => {
                 if (ok) render();
@@ -3715,6 +3781,7 @@
             loadRemoteSchedule();
             loadRemoteClassData();
             loadRemoteKas();
+            loadRemoteMenfess();
         }
         let lastMinute = "";
         window.setInterval(() => {
