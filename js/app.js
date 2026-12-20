@@ -341,7 +341,38 @@
         render();
     }
     const effectiveAttendance = () => remoteAttendance !== null ? remoteAttendance : mergeRecords(withBaseIds(D.attendance.records, "att"), adminDelta.attendance);
-    const effectiveGalleryItems = () => mergeRecords(D.gallery.items, adminDelta.galleryItems);
+    let remoteGalleryAlbums = null;
+    let remoteGalleryItems = null;
+    async function loadRemoteGallery() {
+        if (!supabaseClient) return;
+        try {
+            const [ albumsRes, itemsRes ] = await Promise.all([
+                supabaseClient.from("gallery_albums").select("*").order("created_at", { ascending: true }),
+                supabaseClient.from("gallery_items").select("*").order("date", { ascending: false })
+            ]);
+            if (!albumsRes.error && !itemsRes.error) {
+                remoteGalleryAlbums = (albumsRes.data || []).map(row => ({
+                    id: row.id,
+                    name: row.name
+                }));
+                remoteGalleryItems = (itemsRes.data || []).map(row => {
+                    const albumIndex = remoteGalleryAlbums.findIndex(album => album.id === row.album_id);
+                    const album = albumIndex === -1 ? null : remoteGalleryAlbums[albumIndex];
+                    return {
+                        id: row.id,
+                        title: row.title,
+                        album: album ? album.name : "Lainnya",
+                        date: row.date,
+                        tone: (Math.max(0, albumIndex) % 4) + 1,
+                        desc: row.description || "",
+                        image: row.image_url || ""
+                    };
+                });
+            }
+        } catch (error) {}
+        render();
+    }
+    const effectiveGalleryItems = () => remoteGalleryItems !== null ? remoteGalleryItems : mergeRecords(D.gallery.items, adminDelta.galleryItems);
     const effectiveMaterials = () => mergeRecords(D.materials, adminDelta.materials);
     let remoteAnnouncements = null;
     let remoteAnnouncementsError = "";
@@ -455,6 +486,13 @@
     const effectiveSchedule = () => mergeRecords(baseSchedule(), adminDelta.schedule);
     const scheduleForDay = day => effectiveSchedule().filter(item => Number(item.day) === day).sort((a, b) => String(a.start).localeCompare(String(b.start)));
     function effectiveGalleryAlbums() {
+        if (remoteGalleryAlbums !== null) {
+            const set = new Set(remoteGalleryAlbums.map(album => album.name));
+            effectiveGalleryItems().forEach(item => {
+                if (item.album) set.add(item.album);
+            });
+            return Array.from(set);
+        }
         const set = new Set(D.gallery.albums.concat(adminDelta.galleryAlbums || []));
         effectiveGalleryItems().forEach(item => {
             if (item.album) set.add(item.album);
@@ -2277,6 +2315,32 @@
             tone: existing ? existing.tone : effectiveGalleryAlbums().indexOf(album) % 4 + 1,
             image: image
         };
+        if (supabaseClient && state.supabaseUser) {
+            const albumRow = (remoteGalleryAlbums || []).find(a => a.name === album);
+            if (!albumRow) {
+                formError("Album tidak ditemukan di server.");
+                return;
+            }
+            const payload = {
+                album_id: albumRow.id,
+                title: title,
+                description: desc,
+                image_url: image || null,
+                date: date
+            };
+            const result = id
+                ? await supabaseClient.from("gallery_items").update(payload).eq("id", id)
+                : await supabaseClient.from("gallery_items").insert(payload);
+            if (result.error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteGallery();
+            closeSheet();
+            render();
+            showToast(id ? "Foto diperbarui." : "Foto ditambahkan.");
+            return;
+        }
         const ok = id ? updateRecord("galleryItems", id, record) : addRecord("galleryItems", Object.assign({
             id: newId("g-local")
         }, record));
@@ -2288,7 +2352,7 @@
         render();
         showToast(id ? "Foto diperbarui." : "Foto ditambahkan.");
     }
-    function handleAlbumAdminForm(form) {
+    async function handleAlbumAdminForm(form) {
         const name = readField(form, "name");
         if (!name) {
             formError("Nama album wajib diisi.");
@@ -2300,6 +2364,18 @@
         }
         if (effectiveGalleryAlbums().some(album => album.toLowerCase() === name.toLowerCase())) {
             formError("Album itu sudah ada.");
+            return;
+        }
+        if (supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("gallery_albums").insert({ name: name });
+            if (error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteGallery();
+            closeSheet();
+            render();
+            showToast("Album ditambahkan.");
             return;
         }
         const next = cloneDelta();
@@ -2584,7 +2660,28 @@
         const count = effectiveGalleryItems().filter(item => item.album === album).length;
         openSheet("Hapus album?", `<div class="confirm-panel">\n      <p>Hapus album <strong>${esc(album)}</strong>${count ? ` beserta <strong>${count} foto</strong> di dalamnya` : ""}? Tindakan ini tidak bisa dibatalkan.</p>\n      <div class="confirm-actions">\n        <button type="button" class="btn btn-secondary" data-action="close-sheet">Batal</button>\n        <button type="button" class="btn btn-danger" data-action="confirm-delete-album" data-album="${esc(album)}">${icon("trash")} Hapus album</button>\n      </div>\n    </div>`);
     }
-    function deleteGalleryAlbum(album) {
+    async function deleteGalleryAlbum(album) {
+        if (supabaseClient && state.supabaseUser) {
+            const albumRow = (remoteGalleryAlbums || []).find(a => a.name === album);
+            if (albumRow) {
+                const items = await supabaseClient.from("gallery_items").delete().eq("album_id", albumRow.id);
+                if (items.error) {
+                    showToast("Gagal menghapus di server.");
+                    return;
+                }
+                const albums = await supabaseClient.from("gallery_albums").delete().eq("id", albumRow.id);
+                if (albums.error) {
+                    showToast("Gagal menghapus di server.");
+                    return;
+                }
+            }
+            if (state.galleryAlbum === album) state.galleryAlbum = "Semua";
+            await loadRemoteGallery();
+            closeSheet();
+            render();
+            showToast("Album dan isinya dihapus.");
+            return;
+        }
         const next = cloneDelta();
         effectiveGalleryItems().filter(item => item.album === album).forEach(item => applyDeleteToDelta(next, "galleryItems", item.id));
         next.galleryAlbums = (next.galleryAlbums || []).filter(name => name !== album);
@@ -2673,7 +2770,8 @@
     function openDeleteConfirm(collection, id) {
         const item = findRecord(collection, id);
         if (!item) return;
-        openSheet("Hapus data?", `<div class="confirm-panel">\n      <p>Hapus <strong>${esc(recordLabel(collection, item))}</strong>? Perubahan hanya tersimpan di browser ini dan tidak bisa dibatalkan.</p>\n      <div class="confirm-actions">\n        <button type="button" class="btn btn-secondary" data-action="close-sheet">Batal</button>\n        <button type="button" class="btn btn-danger" data-action="confirm-delete" data-collection="${esc(collection)}" data-id="${esc(id)}">${icon("trash")} Hapus</button>\n      </div>\n    </div>`);
+        const onServer = supabaseClient && state.supabaseUser;
+        openSheet("Hapus data?", `<div class="confirm-panel">\n      <p>Hapus <strong>${esc(recordLabel(collection, item))}</strong>? ${onServer ? "Data akan dihapus dari server" : "Perubahan hanya tersimpan di browser ini"} dan tidak bisa dibatalkan.</p>\n      <div class="confirm-actions">\n        <button type="button" class="btn btn-secondary" data-action="close-sheet">Batal</button>\n        <button type="button" class="btn btn-danger" data-action="confirm-delete" data-collection="${esc(collection)}" data-id="${esc(id)}">${icon("trash")} Hapus</button>\n      </div>\n    </div>`);
     }
     async function confirmDelete(collection, id) {
         if (collection === "announcements" && supabaseClient && state.supabaseUser) {
@@ -2707,6 +2805,18 @@
                 return;
             }
             await loadRemoteAttendance();
+            closeSheet();
+            render();
+            showToast("Data dihapus.");
+            return;
+        }
+        if (collection === "galleryItems" && supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("gallery_items").delete().eq("id", id);
+            if (error) {
+                showToast("Gagal menghapus di server.");
+                return;
+            }
+            await loadRemoteGallery();
             closeSheet();
             render();
             showToast("Data dihapus.");
@@ -3214,6 +3324,7 @@
             loadRemoteAnnouncements();
             loadRemoteTasks();
             loadRemoteAttendance();
+            loadRemoteGallery();
         }
         let lastMinute = "";
         window.setInterval(() => {
