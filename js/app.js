@@ -487,7 +487,50 @@
         const found = DASHBOARD_ROLES.find(item => item.id === role);
         return found ? found.tabs : [];
     }
+    let remoteStructure = null;
+    let remoteSettings = null;
+    async function loadRemoteClassData() {
+        if (!supabaseClient) return;
+        try {
+            const [ rolesRes, settingsRes ] = await Promise.all([
+                supabaseClient.from("structure_roles").select("*").order("sort_order", { ascending: true }).order("created_at", { ascending: true }),
+                supabaseClient.from("class_settings").select("*").eq("id", 1).maybeSingle()
+            ]);
+            if (!settingsRes.error && settingsRes.data) {
+                const row = settingsRes.data;
+                remoteSettings = {
+                    instagram: row.instagram || "",
+                    dues: Number(row.dues_per_month) || 0,
+                    poeIbuDaily: Number(row.poe_ibu_daily) || 0,
+                    waliName: row.wali_name || "",
+                    waliDetail: row.wali_detail || ""
+                };
+            }
+            if (!rolesRes.error) {
+                const toItem = row => {
+                    const student = D.students.find(s => Number(s.absen) === Number(row.absen)) || null;
+                    return {
+                        remoteId: row.id,
+                        role: row.role,
+                        studentId: student ? student.id : "",
+                        sortOrder: Number(row.sort_order) || 0
+                    };
+                };
+                const hasWali = remoteSettings && remoteSettings.waliName;
+                remoteStructure = {
+                    waliKelas: {
+                        name: hasWali ? remoteSettings.waliName : D.structure.waliKelas.name,
+                        detail: hasWali ? remoteSettings.waliDetail : D.structure.waliKelas.detail
+                    },
+                    inti: (rolesRes.data || []).filter(row => row.section === "inti").map(toItem),
+                    seksi: (rolesRes.data || []).filter(row => row.section === "seksi").map(toItem)
+                };
+            }
+        } catch (error) {}
+        render();
+    }
     const effectiveStructure = () => {
+        if (remoteStructure !== null) return remoteStructure;
         const structure = adminDelta.structure;
         return structure && structure.waliKelas && Array.isArray(structure.inti) && Array.isArray(structure.seksi) ? structure : D.structure;
     };
@@ -1641,9 +1684,10 @@
         openSheet("Detail tugas", taskSheetBody(task), `task:${id}`);
     }
     function roleOf(studentId) {
-        const inti = D.structure.inti.find(item => item.studentId === studentId);
+        const structure = effectiveStructure();
+        const inti = structure.inti.find(item => item.studentId === studentId);
         if (inti) return inti.role;
-        const seksi = D.structure.seksi.find(item => item.studentId === studentId);
+        const seksi = structure.seksi.find(item => item.studentId === studentId);
         if (seksi) return seksi.role;
         return "";
     }
@@ -2657,11 +2701,26 @@
         next.structure = structure;
         return saveAdminDelta(next);
     }
-    function handleWaliForm(form) {
+    async function handleWaliForm(form) {
         const name = readField(form, "name");
         const detail = readField(form, "detail");
         if (!name) {
             formError("Nama wali kelas wajib diisi.");
+            return;
+        }
+        if (supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("class_settings").update({
+                wali_name: name,
+                wali_detail: detail
+            }).eq("id", 1);
+            if (error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteClassData();
+            closeSheet();
+            render();
+            showToast("Wali kelas diperbarui.");
             return;
         }
         const structure = JSON.parse(JSON.stringify(effectiveStructure()));
@@ -2677,16 +2736,45 @@
         render();
         showToast("Wali kelas diperbarui.");
     }
-    function handleRoleForm(form) {
+    async function handleRoleForm(form) {
         const roleName = readField(form, "role");
         const type = readField(form, "type") === "seksi" ? "seksi" : "inti";
         const studentId = readField(form, "studentId");
+        const student = studentById(studentId);
         if (!roleName) {
             formError("Nama jabatan wajib diisi.");
             return;
         }
-        if (!studentById(studentId)) {
+        if (!student) {
             formError("Pilih siswa untuk jabatan ini.");
+            return;
+        }
+        if (supabaseClient && state.supabaseUser) {
+            const oldType = form.getAttribute("data-type");
+            const oldIndex = form.getAttribute("data-index");
+            const isEdit = (oldType === "inti" || oldType === "seksi") && oldIndex !== "" && oldIndex !== null;
+            const structure = effectiveStructure();
+            const existing = isEdit ? (oldType === "inti" ? structure.inti : structure.seksi)[Number(oldIndex)] : null;
+            const sectionList = type === "inti" ? structure.inti : structure.seksi;
+            const maxSort = Math.max(0, ...sectionList.map(item => Number(item.sortOrder) || 0));
+            const keepSort = existing && existing.remoteId && oldType === type;
+            const payload = {
+                section: type,
+                role: roleName,
+                absen: student.absen,
+                sort_order: keepSort ? existing.sortOrder : maxSort + 1
+            };
+            const result = existing && existing.remoteId
+                ? await supabaseClient.from("structure_roles").update(payload).eq("id", existing.remoteId)
+                : await supabaseClient.from("structure_roles").insert(payload);
+            if (result.error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteClassData();
+            closeSheet();
+            render();
+            showToast(isEdit ? "Jabatan diperbarui." : "Jabatan ditambahkan.");
             return;
         }
         const structure = JSON.parse(JSON.stringify(effectiveStructure()));
@@ -2714,7 +2802,26 @@
         render();
         showToast(isEdit ? "Jabatan diperbarui." : "Jabatan ditambahkan.");
     }
-    function deleteRole(type, index) {
+    async function deleteRole(type, index) {
+        if (supabaseClient && state.supabaseUser) {
+            const current = effectiveStructure();
+            const currentList = type === "seksi" ? current.seksi : current.inti;
+            const item = currentList[Number(index)];
+            if (!item || !item.remoteId) {
+                showToast("Jabatan tidak ditemukan di server.");
+                return;
+            }
+            const { error } = await supabaseClient.from("structure_roles").delete().eq("id", item.remoteId);
+            if (error) {
+                showToast("Gagal menghapus di server.");
+                return;
+            }
+            await loadRemoteClassData();
+            closeSheet();
+            render();
+            showToast("Jabatan dihapus.");
+            return;
+        }
         const structure = JSON.parse(JSON.stringify(effectiveStructure()));
         const list = type === "seksi" ? structure.seksi : structure.inti;
         if (!list[Number(index)]) return;
@@ -3484,6 +3591,7 @@
             loadRemoteGallery();
             loadRemoteMaterials();
             loadRemoteSchedule();
+            loadRemoteClassData();
         }
         let lastMinute = "";
         window.setInterval(() => {
