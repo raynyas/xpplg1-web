@@ -1310,7 +1310,7 @@
     function adminStudentAccountsPanel() {
         const profile = accountProfile();
         const device = deviceInfo();
-        return `<div class="account-panel">\n      <div class="section-head">\n        <h2>Akun siswa</h2>\n        ${badge("1 akun", "muted")}\n      </div>\n      <p class="account-line muted">Kelola akun dan lihat perangkat yang terhubung.</p>\n\n      <div class="card account-device-card">\n        <div class="profile-head">\n          ${accountAvatar(profile, "avatar-lg")}\n          <div class="profile-identity">\n            <h3>${esc(accountDisplayName())}</h3>\n            <p class="muted mono">${ownerNisn() ? `NISN ${esc(ownerNisn())}` : "NISN belum diatur di perangkat ini"}</p>\n            <div class="badge-row">${badge("Admin demo", "accent")}${badge(state.session ? "Sesi aktif" : "Tidak aktif", state.session ? "green" : "muted")}</div>\n          </div>\n        </div>\n        <button type="button" class="btn btn-secondary btn-block" data-action="admin-logout">${icon("logout")} Keluar dari perangkat ini</button>\n      </div>\n\n      <div class="admin-subcard">\n        <div class="section-head"><h3>Perangkat terhubung</h3><span class="muted mono">1 perangkat</span></div>\n        <ul class="device-list">\n          <li class="device-item">\n            <span class="device-icon">${icon(device.mobile ? "smartphone" : "monitor")}</span>\n            <span class="device-main">\n              <strong>${esc(device.label)}</strong>\n              <span class="muted">Perangkat ini · jendela ${esc(device.viewport)} px, layar ${esc(device.screen)}</span>\n              <span class="device-meta mono">${esc(device.language)} · ${esc(device.timezone)}</span>\n            </span>\n            ${badge("Sekarang", "green")}\n          </li>\n        </ul>\n        <div class="device-empty">\n          ${icon("lock")}\n          <p class="muted">Daftar perangkat lain butuh backend. Di mode lokal, browser hanya tahu perangkat ini. Setelah Supabase Auth tersambung, login dari perangkat lain bisa dicatat di tabel <code>login_sessions</code>.</p>\n        </div>\n      </div>\n\n      <div class="admin-subcard">\n        <div class="section-head"><h3>Role akun</h3><span class="muted mono">${supabaseClient ? "Supabase" : "lokal"}</span></div>\n        <p class="account-line muted">Atur role akun lewat NISN. Role menentukan menu dashboard yang bisa dibuka.</p>\n        <form id="account-role-form" class="admin-form" novalidate>\n          <div class="admin-form-grid">\n            <label class="field" for="af-role-nisn"><span>NISN akun</span><input id="af-role-nisn" name="nisn" inputmode="numeric" maxlength="10" placeholder="10 digit NISN"></label>\n            <label class="field" for="af-role-role"><span>Role</span><select id="af-role-role" name="role">\n              <option value="siswa">Siswa</option>\n              <option value="sekretaris">Sekretaris</option>\n              <option value="bendahara">Bendahara</option>\n              <option value="admin">Admin</option>\n            </select></label>\n          </div>\n          <p class="form-error" id="role-account-error" role="alert"></p>\n          <button type="submit" class="btn btn-secondary btn-sm">Simpan role</button>\n        </form>\n      </div>\n    </div>`;
+        return `<div class="account-panel">\n      <div class="section-head">\n        <h2>Akun siswa</h2>\n        ${badge("1 akun", "muted")}\n      </div>\n      <p class="account-line muted">Kelola akun dan lihat perangkat yang terhubung.</p>\n\n      <div class="card account-device-card">\n        <div class="profile-head">\n          ${accountAvatar(profile, "avatar-lg")}\n          <div class="profile-identity">\n            <h3>${esc(accountDisplayName())}</h3>\n            <p class="muted mono">${ownerNisn() ? `NISN ${esc(ownerNisn())}` : "NISN belum diatur di perangkat ini"}</p>\n            <div class="badge-row">${badge(state.accountRole === "admin" ? "Admin" : state.accountRole === "sekretaris" ? "Sekretaris" : state.accountRole === "bendahara" ? "Bendahara" : "Siswa", "accent")}${badge(state.session ? "Sesi aktif" : "Tidak aktif", state.session ? "green" : "muted")}</div>\n          </div>\n        </div>\n        <button type="button" class="btn btn-secondary btn-block" data-action="admin-logout">${icon("logout")} Keluar dari perangkat ini</button>\n      </div>\n\n      <div class="admin-subcard">\n        <div class="section-head"><h3>Perangkat terhubung</h3><span class="muted mono">1 perangkat</span></div>\n        <ul class="device-list">\n          <li class="device-item">\n            <span class="device-icon">${icon(device.mobile ? "smartphone" : "monitor")}</span>\n            <span class="device-main">\n              <strong>${esc(device.label)}</strong>\n              <span class="muted">Perangkat ini · jendela ${esc(device.viewport)} px, layar ${esc(device.screen)}</span>\n              <span class="device-meta mono">${esc(device.language)} · ${esc(device.timezone)}</span>\n            </span>\n            ${badge("Sekarang", "green")}\n          </li>\n        </ul>\n        <div class="device-empty">\n          ${icon("lock")}\n          <p class="muted">Daftar perangkat lain butuh backend. Di mode lokal, browser hanya tahu perangkat ini. Setelah Supabase Auth tersambung, login dari perangkat lain bisa dicatat di tabel <code>login_sessions</code>.</p>\n        </div>\n      </div>\n\n      <div class="admin-subcard">\n        <div class="section-head"><h3>Role akun</h3><span class="muted mono">${supabaseClient ? "Supabase" : "lokal"}</span></div>\n        <p class="account-line muted">Atur role akun lewat NISN. Role menentukan menu dashboard yang bisa dibuka.</p>\n        <form id="account-role-form" class="admin-form" novalidate>\n          <div class="admin-form-grid">\n            <label class="field" for="af-role-student"><span>Akun siswa</span><select id="af-role-student" name="studentId">${D.students.map((s) => `<option value="${s.id}">${pad2(s.absen)} · ${esc(s.nick)} (${esc(s.name)})</option>`).join('')}</select></label>\n            <label class="field" for="af-role-role"><span>Role</span><select id="af-role-role" name="role">\n              <option value="siswa">Siswa</option>\n              <option value="sekretaris">Sekretaris</option>\n              <option value="bendahara">Bendahara</option>\n              <option value="admin">Admin</option>\n            </select></label>\n          </div>\n          <p class="form-error" id="role-account-error" role="alert"></p>\n          <button type="submit" class="btn btn-secondary btn-sm">Simpan role</button>\n        </form>\n      </div>\n    </div>`;
     }
     function adminScheduleEditor() {
         const day = state.adminScheduleDay;
@@ -1541,10 +1541,11 @@
             setError("Supabase belum terhubung di perangkat ini.");
             return;
         }
-        const nisn = readField(form, "nisn");
+        const studentId = readField(form, "studentId");
+        const student = studentById(studentId);
         const role = readField(form, "role");
-        if (!/^\d{10}$/.test(nisn)) {
-            setError("NISN harus 10 digit angka.");
+        if (!student) {
+            setError("Pilih akun siswa.");
             return;
         }
         if (![ "admin", "sekretaris", "bendahara", "siswa" ].includes(role)) {
@@ -1552,9 +1553,9 @@
             return;
         }
         try {
-            const {data: data, error: error} = await supabaseClient.from("profiles").select("id").eq("nisn", nisn).maybeSingle();
+            const {data: data, error: error} = await supabaseClient.from("profiles").select("id").eq("absen", student.absen).maybeSingle();
             if (error || !data) {
-                setError("Akun dengan NISN itu tidak ditemukan.");
+                setError("Akun untuk siswa itu tidak ditemukan.");
                 return;
             }
             const update = await supabaseClient.from("profiles").update({
@@ -1843,9 +1844,13 @@
                     usedLocalFallback = true;
                 } else {
                     state.supabaseUser = data.session.user;
-                    state.session = true;
                     state.adminError = "";
-                    state.forcePassword = false;
+                    state.forcePassword = password === D.meta.adminDefaultPass;
+                    state.session = !state.forcePassword;
+                    try {
+                        if (state.forcePassword) sessionStorage.setItem("xpplg1:force-password", "1");
+                        else sessionStorage.removeItem("xpplg1:force-password");
+                    } catch (error) {}
                     state.adminTab = "tugas";
                     await loadSupabaseProfile(data.session.user);
                     render();
@@ -1932,6 +1937,20 @@
         }
         if (next !== confirm) {
             setError("Konfirmasi password tidak cocok.");
+            return;
+        }
+        if (supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.auth.updateUser({ password: next });
+            if (error) {
+                setError("Gagal menyimpan password. Coba lagi.");
+                return;
+            }
+            try { sessionStorage.removeItem("xpplg1:force-password"); } catch (error) {}
+            state.forcePassword = false;
+            state.session = true;
+            state.adminTab = "tugas";
+            render();
+            showToast("Password baru tersimpan. Selamat datang.");
             return;
         }
         storage.set(KEYS.adminPassword, await hashPassword(next));
@@ -2847,6 +2866,7 @@
           case "admin-logout":
             if (supabaseClient) supabaseClient.auth.signOut().catch(() => {});
             session.clear();
+            try { sessionStorage.removeItem("xpplg1:force-password"); } catch (error) {}
             state.session = false;
             state.forcePassword = false;
             state.adminError = "";
@@ -3014,9 +3034,15 @@
         }));
         if (supabaseClient) {
             supabaseClient.auth.getSession().then(({data: data}) => {
-                if (!data || !data.session) return null;
+                if (!data || !data.session) {
+                    try { sessionStorage.removeItem("xpplg1:force-password"); } catch (error) {}
+                    return null;
+                }
+                let force = false;
+                try { force = sessionStorage.getItem("xpplg1:force-password") === "1"; } catch (error) {}
                 state.supabaseUser = data.session.user;
-                state.session = true;
+                state.forcePassword = force;
+                state.session = !force;
                 return loadSupabaseProfile(data.session.user).then(() => render());
             }).catch(() => {});
             syncServerClock().then(ok => {
