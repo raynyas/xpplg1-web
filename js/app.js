@@ -1845,10 +1845,6 @@
             setError("Semua kolom wajib diisi.");
             return;
         }
-        if (!await verifyAdminPassword(current)) {
-            setError("Password saat ini salah.");
-            return;
-        }
         if (next.length < 6) {
             setError("Password baru minimal 6 karakter.");
             return;
@@ -1859,6 +1855,33 @@
         }
         if (next !== confirm) {
             setError("Konfirmasi password tidak cocok.");
+            return;
+        }
+        if (supabaseClient && state.supabaseUser) {
+            const email = state.supabaseUser.email;
+            const check = await supabaseClient.auth.signInWithPassword({
+                email: email,
+                password: current
+            });
+            if (check.error) {
+                setError("Password saat ini salah.");
+                return;
+            }
+            const update = await supabaseClient.auth.updateUser({
+                password: next
+            });
+            if (update.error) {
+                setError("Gagal menyimpan password.");
+                return;
+            }
+            form.reset();
+            closeSheet();
+            render();
+            showToast("Password diperbarui.");
+            return;
+        }
+        if (!await verifyAdminPassword(current)) {
+            setError("Password saat ini salah.");
             return;
         }
         storage.set(KEYS.adminPassword, await hashPassword(next));
