@@ -373,7 +373,32 @@
         render();
     }
     const effectiveGalleryItems = () => remoteGalleryItems !== null ? remoteGalleryItems : mergeRecords(D.gallery.items, adminDelta.galleryItems);
-    const effectiveMaterials = () => mergeRecords(D.materials, adminDelta.materials);
+    let remoteMaterials = null;
+    let remoteSubjects = null;
+    async function loadRemoteMaterials() {
+        if (!supabaseClient) return;
+        try {
+            const { data, error } = await supabaseClient.from("materials").select("*").order("date", { ascending: false });
+            if (!error) {
+                remoteMaterials = (data || []).map(row => ({
+                    id: row.id,
+                    mapel: row.subject,
+                    title: row.title,
+                    type: row.type,
+                    url: row.url,
+                    note: row.note || "",
+                    date: row.date
+                }));
+                const subjects = await supabaseClient.from("subjects").select("*").order("name");
+                remoteSubjects = subjects.error ? null : (subjects.data || []).map(row => ({
+                    id: row.id,
+                    name: row.name
+                }));
+            }
+        } catch (error) {}
+        render();
+    }
+    const effectiveMaterials = () => remoteMaterials !== null ? remoteMaterials : mergeRecords(D.materials, adminDelta.materials);
     let remoteAnnouncements = null;
     let remoteAnnouncementsError = "";
     async function loadRemoteAnnouncements() {
@@ -502,6 +527,11 @@
     }
     function effectiveSubjects() {
         const materials = effectiveMaterials();
+        if (remoteMaterials !== null) {
+            const set = new Set(materials.map(m => m.mapel));
+            (remoteSubjects || []).forEach(subject => set.add(subject.name));
+            return Array.from(set).sort((a, b) => a.localeCompare(b));
+        }
         const set = new Set(materials.map(m => m.mapel));
         (adminDelta.subjects || []).forEach(subject => set.add(subject));
         (adminDelta.subjectsDeleted || []).forEach(subject => {
@@ -1475,7 +1505,7 @@
     }
     function openMaterialAdminForm(id) {
         const item = id ? effectiveMaterials().find(m => m.id === id) : null;
-        const subjects = Array.from(new Set(effectiveMaterials().map(m => m.mapel))).sort();
+        const subjects = effectiveSubjects();
         openSheet(item ? "Edit materi" : "Tambah materi", `<form id="admin-materi-form" class="admin-form" data-id="${esc(id || "")}" novalidate>\n      <label class="field" for="af-mat-mapel"><span>Mata pelajaran</span><input id="af-mat-mapel" name="mapel" list="subject-options" value="${esc(item ? item.mapel : "")}" placeholder="Ketik mapel baru atau pilih" required><datalist id="subject-options">${subjects.map(s => `<option value="${esc(s)}"></option>`).join("")}</datalist></label>\n      <label class="field" for="af-mat-title"><span>Judul materi</span><input id="af-mat-title" name="title" value="${esc(item ? item.title : "")}" required></label>\n      <div class="admin-form-grid">\n        <label class="field" for="af-mat-type"><span>Jenis</span><select id="af-mat-type" name="type">${[ "Drive", "GitHub", "PDF", "Catatan", "Link" ].map(type => `<option value="${type}"${item && item.type === type ? " selected" : ""}>${type}</option>`).join("")}</select></label>\n        <label class="field" for="af-mat-date"><span>Tanggal</span><input id="af-mat-date" name="date" type="date" value="${esc(item ? item.date : toISODate(startOfToday()))}"></label>\n      </div>\n      <label class="field" for="af-mat-url"><span>URL materi</span><input id="af-mat-url" name="url" type="url" placeholder="https://drive.google.com/..." value="${esc(item ? item.url : "")}" required></label>\n      <label class="field" for="af-mat-note"><span>Catatan singkat</span><input id="af-mat-note" name="note" value="${esc(item ? item.note : "")}"></label>\n      <p class="form-error" id="admin-form-error" role="alert"></p>\n      <button type="submit" class="btn btn-primary btn-block">${icon("check")} Simpan</button>\n    </form>`);
     }
     function openSubjectAdminForm() {
@@ -2389,7 +2419,7 @@
         render();
         showToast("Album ditambahkan.");
     }
-    function handleMaterialAdminForm(form) {
+    async function handleMaterialAdminForm(form) {
         const id = form.dataset.id || "";
         const mapel = readField(form, "mapel");
         const title = readField(form, "title");
@@ -2417,6 +2447,28 @@
             url: url,
             note: note
         };
+        if (supabaseClient && state.supabaseUser) {
+            const payload = {
+                subject: mapel,
+                title: title,
+                type: type,
+                url: url,
+                note: note,
+                date: date
+            };
+            const result = id
+                ? await supabaseClient.from("materials").update(payload).eq("id", id)
+                : await supabaseClient.from("materials").insert(payload);
+            if (result.error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteMaterials();
+            closeSheet();
+            render();
+            showToast(id ? "Materi diperbarui." : "Materi ditambahkan.");
+            return;
+        }
         const ok = id ? updateRecord("materials", id, record) : addRecord("materials", Object.assign({
             id: newId("m-local")
         }, record));
@@ -2631,7 +2683,7 @@
         render();
         showToast("Jabatan dihapus.");
     }
-    function handleSubjectAdminForm(form) {
+    async function handleSubjectAdminForm(form) {
         const name = readField(form, "name");
         if (!name) {
             formError("Nama tab wajib diisi.");
@@ -2643,6 +2695,22 @@
         }
         if (effectiveSubjects().some(subject => subject.toLowerCase() === name.toLowerCase())) {
             formError("Tab itu sudah ada.");
+            return;
+        }
+        if (supabaseClient && state.supabaseUser) {
+            if (remoteSubjects === null) {
+                formError("Tabel subjects belum ada di server. Jalankan supabase/subjects.sql dulu.");
+                return;
+            }
+            const { error } = await supabaseClient.from("subjects").insert({ name: name });
+            if (error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteMaterials();
+            closeSheet();
+            render();
+            showToast("Tab mapel ditambahkan.");
             return;
         }
         const next = cloneDelta();
@@ -2699,7 +2767,28 @@
         const count = effectiveMaterials().filter(item => item.mapel === subject).length;
         openSheet("Hapus tab mapel?", `<div class="confirm-panel">\n      <p>Hapus tab <strong>${esc(subject)}</strong>${count ? ` beserta <strong>${count} materi</strong> di dalamnya` : ""}? Tindakan ini tidak bisa dibatalkan.</p>\n      <div class="confirm-actions">\n        <button type="button" class="btn btn-secondary" data-action="close-sheet">Batal</button>\n        <button type="button" class="btn btn-danger" data-action="confirm-delete-subject" data-subject="${esc(subject)}">${icon("trash")} Hapus tab</button>\n      </div>\n    </div>`);
     }
-    function deleteSubjectTab(subject) {
+    async function deleteSubjectTab(subject) {
+        if (supabaseClient && state.supabaseUser) {
+            const removeMaterials = await supabaseClient.from("materials").delete().eq("subject", subject);
+            if (removeMaterials.error) {
+                showToast("Gagal menghapus di server.");
+                return;
+            }
+            const subjectRow = (remoteSubjects || []).find(item => item.name === subject);
+            if (subjectRow) {
+                const removeSubject = await supabaseClient.from("subjects").delete().eq("id", subjectRow.id);
+                if (removeSubject.error) {
+                    showToast("Gagal menghapus di server.");
+                    return;
+                }
+            }
+            if (state.materiMapel === subject) state.materiMapel = "semua";
+            await loadRemoteMaterials();
+            closeSheet();
+            render();
+            showToast("Tab dan isinya dihapus.");
+            return;
+        }
         const next = cloneDelta();
         effectiveMaterials().filter(item => item.mapel === subject).forEach(item => applyDeleteToDelta(next, "materials", item.id));
         next.subjects = (next.subjects || []).filter(name => name !== subject);
@@ -2817,6 +2906,18 @@
                 return;
             }
             await loadRemoteGallery();
+            closeSheet();
+            render();
+            showToast("Data dihapus.");
+            return;
+        }
+        if (collection === "materials" && supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("materials").delete().eq("id", id);
+            if (error) {
+                showToast("Gagal menghapus di server.");
+                return;
+            }
+            await loadRemoteMaterials();
             closeSheet();
             render();
             showToast("Data dihapus.");
@@ -3325,6 +3426,7 @@
             loadRemoteTasks();
             loadRemoteAttendance();
             loadRemoteGallery();
+            loadRemoteMaterials();
         }
         let lastMinute = "";
         window.setInterval(() => {
