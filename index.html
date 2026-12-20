@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>X PPLG 1 · SMKN 1 CIANJUR · TA 2026/2027</title>
+  <meta name="description" content="Profil dan informasi kelas X PPLG 1, SMK jurusan Pengembangan Perangkat Lunak dan Gim, tahun ajaran 2026/2027. Jadwal, piket, tugas, absensi, kas, galeri, materi, dan menfess.">
+  <meta name="theme-color" content="#FDF6ED">
+  <meta name="color-scheme" content="light dark">
+  <script src="js/boot.js"></script>
+  <link rel="icon" id="favicon" type="image/png" href="assets/img/favicon-light-64.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Langsung ke konten utama</a>
+
+  
+  <aside class="sidebar" aria-label="Navigasi desktop">
+    <div class="sidebar-brand">
+      <span class="logo-mark" aria-hidden="true"></span>
+      <span class="sidebar-brand-text">
+        <strong>X PPLG 1</strong>
+        <span>SMKN 1 CIANJUR · TA 2026/2027</span>
+      </span>
+    </div>
+
+    <nav class="sidebar-nav" aria-label="Navigasi utama">
+      <a href="#/" data-nav="home" class="sidebar-item"><span class="icon" data-icon="home" aria-hidden="true"></span>Beranda</a>
+      <a href="#/akademik" data-nav="akademik" class="sidebar-item"><span class="icon" data-icon="calendar" aria-hidden="true"></span>Jadwal</a>
+      <a href="#/tugas" data-nav="tugas" class="sidebar-item"><span class="icon" data-icon="file" aria-hidden="true"></span>Tugas</a>
+      <a href="#/kelas" data-nav="kelas" class="sidebar-item"><span class="icon" data-icon="users" aria-hidden="true"></span>Struktur Kelas</a>
+      <a href="#/galeri" data-nav="galeri" class="sidebar-item"><span class="icon" data-icon="image" aria-hidden="true"></span>Galeri</a>
+      <a href="#/materi" data-nav="materi" class="sidebar-item"><span class="icon" data-icon="book" aria-hidden="true"></span>Pembelajaran</a>
+      <a href="#/profil" data-nav="profil" class="sidebar-item"><span class="icon" data-icon="user" aria-hidden="true"></span>Profil</a>
+      <a href="#/lainnya" data-nav="lainnya" class="sidebar-item"><span class="icon" data-icon="grid" aria-hidden="true"></span>Lainnya</a>
+    </nav>
+
+    <div class="sidebar-foot">
+      <a href="#/kas" class="sidebar-kas">
+        <span class="sidebar-kas-label"><span class="icon" data-icon="wallet" aria-hidden="true"></span>Keuangan kelas</span>
+        <strong id="sidebar-saldo" class="mono">Rp0</strong>
+        <span class="sidebar-kas-sub" id="sidebar-kas-sub">Lihat rincian</span>
+      </a>
+      <button type="button" class="sidebar-logout" data-action="admin-logout">
+        <span class="icon" data-icon="logout" aria-hidden="true"></span>
+        Keluar akun
+      </button>
+      <p class="sidebar-note">Data kelas dikelola siswa. Diperbarui <span class="mono">Des 2026</span>.</p>
+    </div>
+  </aside>
+
+  <div class="app-shell">
+    
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="icon-btn back-btn" id="back-btn" data-action="back" aria-label="Kembali" hidden>
+          <span class="icon" data-icon="arrow-left" aria-hidden="true"></span>
+        </button>
+        <div class="tb-brand" id="tb-brand">
+          <span class="logo-mark" aria-hidden="true"></span>
+          <span class="tb-brand-text">
+            <span class="tb-title">X PPLG 1</span>
+            <span class="tb-sub" id="tb-date">SMKN 1 CIANJUR · TA 2026/2027</span>
+          </span>
+        </div>
+        <span class="tb-page" id="tb-page">Beranda</span>
+      </div>
+
+      <div class="topbar-right">
+        <button type="button" class="icon-btn notif-btn" id="notif-btn" data-action="open-notif" aria-label="Buka pengumuman" aria-haspopup="dialog">
+          <span class="icon" data-icon="bell" aria-hidden="true"></span>
+          <span class="notif-dot" id="notif-dot" hidden aria-hidden="true"></span>
+        </button>
+        <button type="button" class="icon-btn theme-toggle" id="theme-toggle" data-action="toggle-theme" aria-label="Ganti tema">
+          <span class="icon" data-icon="moon" aria-hidden="true"></span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main" id="main" tabindex="-1">
+      <div class="container" id="app">
+        <noscript>
+          <div class="card empty-state">
+            <h1>Aktifkan JavaScript</h1>
+            <p>Website ini butuh JavaScript untuk menampilkan jadwal, tugas, dan halaman lainnya.</p>
+          </div>
+        </noscript>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <p>X PPLG 1 · SMKN 1 CIANJUR · TA 2026/2027</p>
+    </footer>
+  </div>
+
+  
+  <nav class="bottomnav" aria-label="Navigasi bawah">
+    <a href="#/" data-nav="home" class="bottomnav-item"><span class="icon" data-icon="home" aria-hidden="true"></span><span>Beranda</span></a>
+    <a href="#/akademik" data-nav="akademik" class="bottomnav-item"><span class="icon" data-icon="calendar" aria-hidden="true"></span><span>Jadwal</span></a>
+    <a href="#/tugas" data-nav="tugas" class="bottomnav-item"><span class="icon" data-icon="file" aria-hidden="true"></span><span>Tugas</span></a>
+    <a href="#/kelas" data-nav="kelas" class="bottomnav-item"><span class="icon" data-icon="users" aria-hidden="true"></span><span>Kelas</span></a>
+    <a href="#/lainnya" data-nav="lainnya" class="bottomnav-item"><span class="icon" data-icon="grid" aria-hidden="true"></span><span>Lainnya</span></a>
+  </nav>
+
+  
+  <div class="sheet-root" id="sheet-root" hidden>
+    <button type="button" class="sheet-backdrop" data-action="close-sheet" aria-label="Tutup dialog" tabindex="-1"></button>
+    <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <header class="sheet-head">
+        <h2 class="sheet-title" id="sheet-title">Detail</h2>
+        <button type="button" class="icon-btn" data-action="close-sheet" aria-label="Tutup">
+          <span class="icon" data-icon="x" aria-hidden="true"></span>
+        </button>
+      </header>
+      <div class="sheet-body" id="sheet-body"></div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
