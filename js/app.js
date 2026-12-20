@@ -323,7 +323,24 @@
     const effectiveKasMutations = () => mergeRecords(withBaseIds(D.kas.mutations, "kas"), adminDelta.kasMutations).map(m => Object.assign({}, m, {
         category: normaliseFinanceCategory(m.category)
     }));
-    const effectiveAttendance = () => mergeRecords(withBaseIds(D.attendance.records, "att"), adminDelta.attendance);
+    let remoteAttendance = null;
+    async function loadRemoteAttendance() {
+        if (!supabaseClient) return;
+        try {
+            const { data, error } = await supabaseClient.from("attendance").select("*").order("date", { ascending: false });
+            if (!error) {
+                remoteAttendance = (data || []).map((row) => ({
+                    id: row.id,
+                    date: row.date,
+                    studentId: row.student_id,
+                    status: row.status,
+                    note: row.note || ""
+                }));
+            }
+        } catch (error) {}
+        render();
+    }
+    const effectiveAttendance = () => remoteAttendance !== null ? remoteAttendance : mergeRecords(withBaseIds(D.attendance.records, "att"), adminDelta.attendance);
     const effectiveGalleryItems = () => mergeRecords(D.gallery.items, adminDelta.galleryItems);
     const effectiveMaterials = () => mergeRecords(D.materials, adminDelta.materials);
     let remoteAnnouncements = null;
@@ -2170,7 +2187,7 @@
         render();
         showToast(id ? "Mutasi diperbarui." : "Mutasi dicatat.");
     }
-    function handleAttendanceAdminForm(form) {
+    async function handleAttendanceAdminForm(form) {
         const id = form.dataset.id || "";
         const date = readField(form, "date");
         const studentId = readField(form, "studentId");
@@ -2186,6 +2203,26 @@
             status: status,
             note: note
         };
+        if (supabaseClient && state.supabaseUser) {
+            const payload = {
+                date: date,
+                student_id: studentId,
+                status: status,
+                note: note
+            };
+            const result = id
+                ? await supabaseClient.from("attendance").update(payload).eq("id", id)
+                : await supabaseClient.from("attendance").insert(payload);
+            if (result.error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteAttendance();
+            closeSheet();
+            render();
+            showToast(id ? "Catatan absensi diperbarui." : "Absensi dicatat.");
+            return;
+        }
         const ok = id ? updateRecord("attendance", id, record) : addRecord("attendance", Object.assign({
             id: newId("a-local")
         }, record));
@@ -2658,6 +2695,18 @@
                 return;
             }
             await loadRemoteTasks();
+            closeSheet();
+            render();
+            showToast("Data dihapus.");
+            return;
+        }
+        if (collection === "attendance" && supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("attendance").delete().eq("id", id);
+            if (error) {
+                showToast("Gagal menghapus di server.");
+                return;
+            }
+            await loadRemoteAttendance();
             closeSheet();
             render();
             showToast("Data dihapus.");
@@ -3164,6 +3213,7 @@
             });
             loadRemoteAnnouncements();
             loadRemoteTasks();
+            loadRemoteAttendance();
         }
         let lastMinute = "";
         window.setInterval(() => {
