@@ -42,3 +42,5 @@ begin
   end if;
 end $$;
 
+drop view if exists public.students_public;
+

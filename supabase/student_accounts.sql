@@ -12,11 +12,3 @@ alter table public.profiles add column if not exists bio text;
 alter table public.profiles add column if not exists instagram text;
 alter table public.profiles add column if not exists github text;
 
-create or replace view public.students_public as
-select id, full_name, absen, role, bio, instagram, github
-from public.profiles
-where full_name is not null and role <> 'admin';
-
-revoke all on public.students_public from anon;
-grant select on public.students_public to authenticated;
-

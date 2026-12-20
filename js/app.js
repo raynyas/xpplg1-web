@@ -308,7 +308,33 @@
     const effectiveAttendance = () => mergeRecords(withBaseIds(D.attendance.records, "att"), adminDelta.attendance);
     const effectiveGalleryItems = () => mergeRecords(D.gallery.items, adminDelta.galleryItems);
     const effectiveMaterials = () => mergeRecords(D.materials, adminDelta.materials);
-    const effectiveAnnouncements = () => mergeRecords(D.announcements, adminDelta.announcements);
+    let remoteAnnouncements = null;
+    let remoteAnnouncementsError = "";
+    async function loadRemoteAnnouncements() {
+        if (!supabaseClient) return;
+        try {
+            const { data, error } = await supabaseClient.from("announcements").select("*").order("date", { ascending: false });
+            if (error) {
+                remoteAnnouncementsError = "Gagal memuat pengumuman dari server.";
+            } else {
+                remoteAnnouncementsError = "";
+                remoteAnnouncements = (data || []).map((row) => ({
+                    id: row.id,
+                    type: row.type,
+                    title: row.title,
+                    body: row.body,
+                    date: row.date,
+                    pinned: row.pinned,
+                    active: row.active,
+                    author: row.author
+                }));
+            }
+        } catch (error) {
+            remoteAnnouncementsError = "Gagal memuat pengumuman dari server.";
+        }
+        render();
+    }
+    const effectiveAnnouncements = () => remoteAnnouncements !== null ? remoteAnnouncements : mergeRecords(D.announcements, adminDelta.announcements);
     const FINANCE_CATEGORIES = [ {
         id: "kas",
         label: "Kas",
@@ -2266,7 +2292,7 @@
         render();
         showToast(handle ? "Instagram kelas disimpan." : "Instagram kelas dikosongkan.");
     }
-    function handleAnnouncementAdminForm(form) {
+    async function handleAnnouncementAdminForm(form) {
         const id = form.dataset.id || "";
         const type = readField(form, "type") === "notifikasi" ? "notifikasi" : "pengumuman";
         const title = readField(form, "title");
@@ -2291,6 +2317,20 @@
             active: active,
             author: "Admin"
         };
+        if (supabaseClient && state.supabaseUser) {
+            const result = id
+                ? await supabaseClient.from("announcements").update(record).eq("id", id)
+                : await supabaseClient.from("announcements").insert(record);
+            if (result.error) {
+                formError("Gagal menyimpan ke server.");
+                return;
+            }
+            await loadRemoteAnnouncements();
+            closeSheet();
+            render();
+            showToast(id ? "Pengumuman diperbarui." : "Pengumuman ditambahkan.");
+            return;
+        }
         const ok = id ? updateRecord("announcements", id, record) : addRecord("announcements", Object.assign({
             id: newId("ann-local")
         }, record));
@@ -2558,7 +2598,19 @@
         if (!item) return;
         openSheet("Hapus data?", `<div class="confirm-panel">\n      <p>Hapus <strong>${esc(recordLabel(collection, item))}</strong>? Perubahan hanya tersimpan di browser ini dan tidak bisa dibatalkan.</p>\n      <div class="confirm-actions">\n        <button type="button" class="btn btn-secondary" data-action="close-sheet">Batal</button>\n        <button type="button" class="btn btn-danger" data-action="confirm-delete" data-collection="${esc(collection)}" data-id="${esc(id)}">${icon("trash")} Hapus</button>\n      </div>\n    </div>`);
     }
-    function confirmDelete(collection, id) {
+    async function confirmDelete(collection, id) {
+        if (collection === "announcements" && supabaseClient && state.supabaseUser) {
+            const { error } = await supabaseClient.from("announcements").delete().eq("id", id);
+            if (error) {
+                showToast("Gagal menghapus di server.");
+                return;
+            }
+            await loadRemoteAnnouncements();
+            closeSheet();
+            render();
+            showToast("Data dihapus.");
+            return;
+        }
         if (!deleteRecord(collection, id)) {
             showToast("Gagal menyimpan. Penyimpanan browser penuh.");
             return;
@@ -2863,6 +2915,10 @@
             deleteGalleryAlbum(node.getAttribute("data-album"));
             break;
 
+          case "reload-announcements":
+            loadRemoteAnnouncements();
+            break;
+
           case "admin-logout":
             if (supabaseClient) supabaseClient.auth.signOut().catch(() => {});
             session.clear();
@@ -3054,6 +3110,7 @@
             document.addEventListener("visibilitychange", () => {
                 if (!document.hidden) syncServerClock();
             });
+            loadRemoteAnnouncements();
         }
         let lastMinute = "";
         window.setInterval(() => {
