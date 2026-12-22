@@ -4,7 +4,7 @@ const CLASS_DATA = {
         major: "Pengembangan Perangkat Lunak dan Gim",
         school: "SMK",
         year: "2026/2027",
-        version: "1.9.0",
+        version: "1.1.0",
         updated: "2026-12-20",
         adminDefaultPass: "123456",
         instagram: "larastikaa_07",
